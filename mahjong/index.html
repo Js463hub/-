@@ -89,7 +89,7 @@ button.tile[disabled] { opacity: .3; cursor: default; }
 
 /* controls */
 .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-button.b { font: 500 14px var(--font-body); border-radius: 8px; padding: 8px 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.b { display: inline-block; font: 500 14px var(--font-body); border-radius: 8px; padding: 8px 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
 button.b.primary { background: var(--jade); border-color: var(--jade); color: var(--surface); }
 button.b[aria-pressed="true"] { background: var(--jade-soft); border-color: var(--jade); color: var(--jade); font-weight: 700; }
 .palette { display: grid; gap: 8px; margin-top: 8px; }
@@ -117,6 +117,19 @@ dl.terms dd { margin: 0; min-width: 0; }
 .checklist label { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .checklist input { margin-top: 5px; accent-color: var(--jade); }
 .score { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.tgrid .row { gap: 4px; flex-wrap: nowrap; }
+.tgrid { display: grid; gap: 10px; margin-top: 10px; }
+.tcell { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; }
+.tcell .tile { --tw: min(34px, calc((100vw - 104px) / 9)); }
+.tcell small { font: 700 11px/1.2 var(--font-body); font-variant-numeric: tabular-nums; color: var(--muted); }
+.tcell small.zero { color: var(--red); }
+.tcell small.low { color: var(--gold); }
+.tcell .tile.out { opacity: .35; }
+.tcell .tile.mine { box-shadow: inset 0 0 0 2px var(--jade), 0 3px 0 var(--tile-back); }
+.river { min-height: 46px; padding: 8px; border-radius: 8px; background: var(--bg); display: flex; flex-wrap: wrap; gap: 3px; align-items: flex-end; }
+.river .lbl { font-size: 11px; color: var(--muted); align-self: center; margin-right: 2px; }
+.flash { font-size: 13px; color: var(--jade); min-height: 1.4em; font-weight: 700; }
+.tile .seen { position: absolute; bottom: 1px; right: 2px; font: 700 8px/1 var(--font-body); color: var(--jade); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (max-width: 380px) { .tile { --tw: 30px; } .tile.lg { --tw: 36px; } }
 </style>
@@ -127,6 +140,7 @@ dl.terms dd { margin: 0; min-width: 0; }
     <nav>
       <a href="#learn" data-v="learn">入门</a>
       <a href="#helper" data-v="helper">助手</a>
+      <a href="#track" data-v="track">记牌</a>
       <a href="#practice" data-v="practice">练习</a>
       <a href="#cheat" data-v="cheat">小抄</a>
     </nav>
@@ -223,6 +237,35 @@ dl.terms dd { margin: 0; min-width: 0; }
   <section class="card" id="result"></section>
 </div>
 
+<!-- ================= 记牌 ================= -->
+<div class="wrap view" id="v-track" hidden>
+  <section class="card">
+    <h2>桌上出现一张，就记一张</h2>
+    <p class="muted">别人打出的牌、碰/杠摆出来的牌，包括你自己碰出去的，看到一张点一下。每张牌下面显示“还剩几张没露面”（已经扣掉你的手牌）。</p>
+    <div class="btns" role="group" aria-label="每次点击记几张">
+      <button class="b" type="button" data-step="1" aria-pressed="true">打出 +1</button>
+      <button class="b" type="button" data-step="2" aria-pressed="false">碰 +2</button>
+      <button class="b" type="button" data-step="3" aria-pressed="false">明杠 +3</button>
+      <button class="b" type="button" data-step="4" aria-pressed="false">暗杠 +4</button>
+    </div>
+    <p class="muted">碰和明杠时，被拿走的那张在打出时已经记过了，所以只加手里亮出来的 2 张或 3 张。点一次后会自动回到“打出 +1”。</p>
+    <p class="flash" id="flash" aria-live="polite"></p>
+    <div class="tgrid" id="tgrid"></div>
+    <div class="btns">
+      <button class="b" id="tUndo" type="button">撤销上一次</button>
+      <button class="b" id="tNew" type="button">新一局</button>
+      <span class="muted" style="align-self:center">桌上已记 <span class="count" id="seenCount">0</span> 张</span>
+    </div>
+    <p class="flash" id="newConfirm" hidden></p>
+  </section>
+  <section class="card">
+    <h2>最近打出的牌</h2>
+    <p class="muted">最右边是最新的。刚有人打过的牌，跟着打一般比较安全。</p>
+    <div class="river" id="river"></div>
+  </section>
+  <section class="card" id="trackMine"></section>
+</div>
+
 <!-- ================= 练习 ================= -->
 <div class="wrap view" id="v-practice" hidden>
   <section class="card">
@@ -276,6 +319,7 @@ dl.terms dd { margin: 0; min-width: 0; }
       <li>拿到牌先<b>理牌</b>：按万、条、筒、字分开，从小到大排好，一眼就能看出顺子和对子。</li>
       <li>不确定能不能胡就先说“等一下”，摊开给大家看，熟人局没人会笑你。</li>
       <li>手机上打开“助手”页，把手牌点进去，就知道打哪张。牌局里看手机前先跟朋友说一声。</li>
+      <li>“记牌”页能记下桌上出过的牌，助手会自动扣掉。熟人局最好先跟朋友说一声你在用手机学。</li>
       <li>刚开始别太在意番数，先能胡牌、少点炮就很好了。</li>
     </ul>
   </section>
@@ -375,11 +419,13 @@ function shanten(c, n) {
   return s;
 }
 const pool = () => opt.honors ? 34 : 27;
+let seen = new Array(34).fill(0), seenLog = [];
+const avail = (y, handCount) => Math.max(0, 4 - handCount - seen[y]);
 function waits(c, n) { // n % 3 == 1
   const out = [];
   for (let x = 0; x < pool(); x++) {
     if (c[x] >= 4) continue;
-    c[x]++; if (shanten(c, n + 1) === -1) out.push({ t: x, left: 4 - c[x] + 1 }); c[x]--;
+    c[x]++; if (shanten(c, n + 1) === -1) out.push({ t: x, left: avail(x, c[x] - 1) }); c[x]--;
   }
   return out;
 }
@@ -392,7 +438,7 @@ function discardAdvice(c, n) { // n % 3 == 2
     const acc = []; let total = 0;
     for (let y = 0; y < pool(); y++) {
       if (orig[y] >= 4) continue;
-      c[y]++; if (shanten(c, n) < s) { acc.push(y); total += 4 - orig[y]; } c[y]--;
+      c[y]++; if (shanten(c, n) < s) { acc.push(y); total += avail(y, orig[y]); } c[y]--;
     }
     c[x]++;
     res.push({ t: x, s, acc, total });
@@ -478,6 +524,8 @@ function analyze() {
   setTimeout(() => {
     const s = shanten(c, n);
     let h = '<h2>分析</h2>';
+    const bad = badTiles();
+    if (bad.length) h += `<p class="muted"><b class="hl">${bad.join('、')}</b> 手里加桌上超过 4 张了，可能记错了，去“记牌”页撤销一下。</p>`;
     if (n % 3 === 2) {
       if (s === -1) {
         h += `<div class="verdict win"><div class="big">胡了！喊“胡”或“自摸”</div>${winHTML(c)}</div>`;
@@ -486,19 +534,18 @@ function analyze() {
         const best = adv[0];
         h += `<div class="verdict ${best.s === 0 ? 'ten' : 'far'}"><div class="big">建议打 ${name(best.t)}</div>
           <div class="row" style="margin:8px 0">${tileHTML(best.t, 'lg on')}</div>
-          <p>${best.s === 0 ? '打掉它就<b>听牌</b>了，' : `打掉后还差 <b>${best.s}</b> 步听牌，`}之后有 <b>${best.acc.length}</b> 种牌能让你前进，桌上最多还剩 <b class="num">${best.total}</b> 张。</p></div>`;
+          <p>${best.s === 0 ? '打掉它就<b>听牌</b>了，' : `打掉后还差 <b>${best.s}</b> 步听牌，`}之后有 <b>${best.acc.length}</b> 种牌能让你前进，${seenNote('', best.total)}</p></div>`;
         h += `<h3>每张牌打出去的结果</h3><div class="scroll"><table class="adv"><tr><th>打</th><th>离听牌</th><th>能前进的牌</th><th class="num">张数</th></tr>` +
-          adv.map((a, k) => `<tr class="${a.s === best.s && a.total === best.total ? 'best' : ''}"><td>${tileHTML(a.t, 'sm')}</td><td class="num">${a.s === 0 ? '<span class="chip">听牌</span>' : a.s + ' 步'}</td><td><div class="row">${a.acc.map(i => tileHTML(i, 'sm')).join('')}</div></td><td class="num">${a.total}</td></tr>`).join('') +
-          `</table></div><p class="muted">“张数”只扣掉了你手里的牌，桌上已打出的牌也要再减掉。</p>`;
+          adv.map((a, k) => `<tr class="${a.s === best.s && a.total === best.total ? 'best' : ''}"><td>${tileHTML(a.t, 'sm')}${seen[a.t] ? '<br><span class="chip">桌上出过</span>' : ''}</td><td class="num">${a.s === 0 ? '<span class="chip">听牌</span>' : a.s + ' 步'}</td><td><div class="row">${a.acc.map(i => tileHTML(i, 'sm' + (avail(i, c[i]) ? '' : ' out'))).join('')}</div></td><td class="num">${a.total}</td></tr>`).join('') +
+          `</table></div><p class="muted">${seenTotal() ? `“张数”已扣掉你的手牌和记下的 ${seenTotal()} 张桌上牌。标着“桌上出过”的牌，打出去相对安全。` : '“张数”只扣掉了你手里的牌。去“记牌”页记下桌上出过的牌，这里会算得更准。'}</p>`;
       }
     } else {
       if (s === 0) {
         const w = waits(c, n);
         const total = w.reduce((a, b) => a + b.left, 0);
         h += `<div class="verdict ten"><div class="big">听牌了！等这 ${w.length} 种</div>
-          <div class="row" style="margin:8px 0">${w.map(x => tileHTML(x.t, 'lg good')).join('')}</div>
-          <p>最多还剩 <b class="num">${total}</b> 张。别人打出来喊“胡”，自己摸到喊“自摸”。</p></div>`;
-        if (!w.length) h += '<p class="muted">你要的牌已经都在自己手里了，这叫“空听”，最好换一种听法。</p>';
+          <div class="row" style="margin:8px 0">${w.map(x => tileHTML(x.t, 'lg ' + (x.left ? 'good' : 'out'))).join('')}</div>
+          <p>${seenNote('', total)} 别人打出来喊“胡”，自己摸到喊“自摸”。</p>${waitDetail(w)}</div>`;
       } else {
         h += `<div class="verdict far"><div class="big">还差 ${s} 步听牌</div><p>先摸牌，摸到后把那张也点进来（变成 ${n + 1} 张），这里会告诉你打哪张。</p></div>`;
       }
@@ -506,7 +553,20 @@ function analyze() {
     out.innerHTML = h;
   }, 10);
 }
-function refreshHelper() { renderHand(); renderPalette(); analyze(); }
+const seenTotal = () => seen.reduce((a, b) => a + b, 0);
+function seenNote(prefix, n) {
+  return seenTotal() ? `扣掉桌上已出现的牌，${prefix}还剩 <b class="num">${n}</b> 张没露面。` : `${prefix}最多还剩 <b class="num">${n}</b> 张。`;
+}
+function waitDetail(w) {
+  if (!w.length) return '<p>你要的牌已经都在自己手里了，这叫“空听”，最好换一种听法。</p>';
+  const total = w.reduce((a, b) => a + b.left, 0);
+  let h = `<p class="muted">${w.map(x => `${name(x.t)} 剩 ${x.left} 张`).join('，')}</p>`;
+  if (total === 0) h += '<p><b class="hl">你听的牌已经全部露面，不可能胡了。</b>下一轮摸牌后换一种听法。</p>';
+  else if (total <= 2) h += `<p><b class="hl">只剩 ${total} 张，很难胡。</b>有机会就换一种等的牌更多的听法。</p>`;
+  return h;
+}
+function badTiles() { const c = counts(hand); const bad = []; for (let i = 0; i < 34; i++) if (c[i] + seen[i] > 4) bad.push(name(i)); return bad; }
+function refreshHelper() { renderHand(); renderPalette(); analyze(); renderTrack(); save(); }
 pal.addEventListener('click', e => {
   const b = e.target.closest('[data-add]'); if (!b || b.disabled) return;
   history.push(hand.slice()); hand.push(+b.dataset.add); refreshHelper();
@@ -529,6 +589,64 @@ function toggle(id, key, invert) {
 }
 toggle('btnHonors', 'honors', true);
 toggle('btnSeven', 'seven', false);
+
+/* ---------- 记牌 page ---------- */
+let step = 1;
+const flash = document.getElementById('flash');
+function renderTrack() {
+  const c = counts(hand);
+  const rows = [[0,9],[9,18],[18,27]]; if (opt.honors) rows.push([27,34]);
+  document.getElementById('tgrid').innerHTML = rows.map(([a, b]) => {
+    let h = ''; for (let i = a; i < b; i++) {
+      const left = avail(i, c[i]);
+      const full = seen[i] >= 4;
+      h += `<span class="tcell">${tileHTML(i, (left ? '' : 'out') + (c[i] ? ' mine' : ''), 'button', `type="button" data-see="${i}" ${full ? 'disabled' : ''} aria-label="${name(i)}，还剩 ${left} 张"`)}<small class="${left ? left === 1 ? 'low' : '' : 'zero'}">剩${left}</small></span>`;
+    }
+    return `<div class="row">${h}</div>`;
+  }).join('');
+  document.getElementById('seenCount').textContent = seenTotal();
+  const recent = seenLog.filter(e => e.n === 1).slice(-14);
+  document.getElementById('river').innerHTML = recent.length ? recent.map(e => tileHTML(e.t, 'sm')).join('') : '<span class="lbl">还没有记录</span>';
+  // your hand summary
+  const n = hand.length, mine = document.getElementById('trackMine');
+  let h = '<h2>你的手牌</h2>';
+  if (!n) h += '<p class="muted">去“助手”页点入手牌，这里会同步显示你听的牌还剩几张。手里的牌在上面用绿框标出。</p>';
+  else if (n % 3 === 1 && shanten(c, n) === 0) {
+    const w = waits(c, n);
+    h += `<div class="row" style="margin:6px 0">${w.map(x => `<span class="tcell">${tileHTML(x.t, x.left ? 'good' : 'out')}<small class="${x.left ? x.left === 1 ? 'low' : '' : 'zero'}">剩${x.left}</small></span>`).join('')}</div>` + waitDetail(w);
+  } else h += `<p class="muted">手牌 ${n} 张，${n % 3 === 2 ? '该打牌了，去“助手”页看打哪张。' : '还没听牌。'}</p>`;
+  mine.innerHTML = h + '<div class="btns"><a class="b" href="#helper" style="text-decoration:none">去助手页</a></div>';
+}
+document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => setStep(+b.dataset.step));
+function setStep(v) { step = v; document.querySelectorAll('[data-step]').forEach(x => x.setAttribute('aria-pressed', String(+x.dataset.step === v))); }
+document.getElementById('tgrid').addEventListener('click', e => {
+  const b = e.target.closest('[data-see]'); if (!b || b.disabled) return;
+  const t = +b.dataset.see, add = Math.min(step, 4 - seen[t]);
+  if (!add) return;
+  seen[t] += add; seenLog.push({ t, n: add });
+  flash.textContent = `记下 ${name(t)} ×${add}`;
+  setStep(1); refreshHelper();
+});
+document.getElementById('tUndo').onclick = () => {
+  const e = seenLog.pop(); if (!e) { flash.textContent = '没有可以撤销的记录'; return; }
+  seen[e.t] -= e.n; flash.textContent = `撤销了 ${name(e.t)} ×${e.n}`; refreshHelper();
+};
+const tNew = document.getElementById('tNew'), conf = document.getElementById('newConfirm');
+let armed = false;
+tNew.onclick = () => {
+  if (!armed && seenTotal()) { armed = true; tNew.textContent = '确定清空？再点一次'; return; }
+  armed = false; tNew.textContent = '新一局';
+  seen = new Array(34).fill(0); seenLog = []; hand = []; history.length = 0;
+  flash.textContent = '已清空，开始新一局（手牌也清空了）'; refreshHelper();
+};
+document.addEventListener('click', e => { if (armed && e.target !== tNew) { armed = false; tNew.textContent = '新一局'; } }, true);
+
+/* per-device memory so a refresh mid-game keeps the records */
+function save() { try { localStorage.setItem('mj-state', JSON.stringify({ seen, seenLog, hand })); } catch (e) {} }
+try {
+  const st = JSON.parse(localStorage.getItem('mj-state') || 'null');
+  if (st && Array.isArray(st.seen) && st.seen.length === 34) { seen = st.seen; seenLog = st.seenLog || []; if (Array.isArray(st.hand)) hand = st.hand; }
+} catch (e) {}
 
 /* ---------- 练习 page ---------- */
 let mode = 'wait', q = null, right = 0, total = 0;
@@ -557,13 +675,17 @@ function tenpaiHand() {
   }
 }
 function newQuiz() {
+  const saved = seen; seen = new Array(34).fill(0); // quizzes ignore what's recorded at the real table
+  try { buildQuiz(); } finally { seen = saved; }
+  renderQuiz();
+}
+function buildQuiz() {
   if (mode === 'wait') { const h = tenpaiHand(); q = { ...h, pick: new Set(), done: false }; }
   else {
     let tiles, c;
     do { tiles = sort(wall().slice(0, 14)); c = counts(tiles); } while (shanten(c, 14) === -1 || shanten(c, 14) > 3);
     q = { tiles, adv: discardAdvice(c, 14), done: false };
   }
-  renderQuiz();
 }
 function renderQuiz() {
   const el = document.getElementById('quiz');
@@ -630,7 +752,7 @@ mW.onclick = () => { mode = 'wait'; mW.setAttribute('aria-pressed', 'true'); mD.
 mD.onclick = () => { mode = 'discard'; mD.setAttribute('aria-pressed', 'true'); mW.setAttribute('aria-pressed', 'false'); newQuiz(); };
 
 /* ---------- routing ---------- */
-const VIEWS = ['learn', 'helper', 'practice', 'cheat'];
+const VIEWS = ['learn', 'helper', 'track', 'practice', 'cheat'];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'learn';
   VIEWS.forEach(x => { document.getElementById('v-' + x).hidden = x !== v; });
