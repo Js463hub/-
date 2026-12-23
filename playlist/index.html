@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>歌单搬运台</title>
+<meta name="claude:search" content="把任意歌单文本整理成可以粘贴到网易云音乐「导入外部歌单」的格式。粘贴歌单后自动去序号、去重复、分批，一键复制，并可逐首复制搜索词、勾选核对漏掉的歌。红白配色的手机网页小工具，类似歌单转换器。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161213);--ink:light-dark(#1b1516,#f6efef);--soft:light-dark(#6d5f61,#b5a5a7);--line:light-dark(#e6dcdd,#3a2f31);--panel:light-dark(#f8f3f3,#211a1c);--red:#d3222a;--link:light-dark(#c01820,#ff7b80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+.in{max-width:1080px;margin:auto;padding-inline:16px}
+header{background:var(--red);color:#fff;padding-block:28px 24px}
+h1{font-size:34px;line-height:1.1;margin:0 0 18px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+#count{font-size:20px;font-weight:600;flex:1 1 160px}
+button,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 18px;border:1px solid var(--line);border-radius:22px;background:var(--bg);cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+header :focus-visible{outline-color:#fff}
+#batches{display:flex;flex-wrap:wrap;gap:10px}
+#batches button{background:#fff;color:#a5131a;border:0;font-weight:700;font-size:17px;min-height:50px;padding-inline:26px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;padding-block:28px 56px}
+h2{font-size:20px;margin:0 0 12px}
+textarea{display:block;width:100%;height:300px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.opts{display:grid;gap:4px;margin-top:20px}
+.opts label{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;border-bottom:1px solid var(--line)}
+select{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--red);flex:none}
+ol{margin:0;padding-left:22px}ol li{margin-bottom:6px}
+.steps{margin-top:28px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px}.top h2{margin:0}
+.hint{color:var(--soft);font-size:14px;margin:0 0 8px}
+#list{list-style:none;padding:0}
+#list li{display:flex;align-items:center;gap:12px;margin:0;border-bottom:1px solid var(--line);padding-block:6px}
+#list label{flex:1;display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
+#list b,#list small{display:block;overflow-wrap:anywhere;line-height:1.35}
+#list small{font-size:14px;color:var(--soft)}
+#list .done b{text-decoration:line-through;color:var(--soft)}
+#list button{flex:none;font-size:14px;padding:6px 14px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:22px;font-size:15px}
+@media(max-width:700px){main{grid-template-columns:minmax(0,1fr)}textarea{height:220px}}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <h1>歌单搬运台</h1>
+  <div class="bar"><div id="count"></div><div id="batches"></div></div>
+</div></header>
+<main class="in">
+  <section>
+    <h2>粘贴歌单，每行一首</h2>
+    <textarea id="src" aria-label="歌单文本" spellcheck="false" autocapitalize="off"></textarea>
+    <div class="row"><button id="clear">清空</button><button id="undo" hidden>撤销清空</button></div>
+    <div class="opts">
+      <label>原文顺序<select id="order"><option value="ta">歌名 - 歌手</option><option value="at">歌手 - 歌名</option></select></label>
+      <label>复制格式<select id="fmt"><option value="dash">歌名 - 歌手</option><option value="space">歌名 歌手</option></select></label>
+      <label>每批数量<select id="size"><option value="0">不分批</option><option>500</option><option>200</option><option>100</option><option>50</option></select></label>
+      <label>去掉歌名里的括号内容<input type="checkbox" id="strip"></label>
+    </div>
+    <div class="steps">
+      <h2>导入网易云</h2>
+      <ol>
+        <li>点上方的「复制」按钮。</li>
+        <li>打开网易云音乐 App，进入「我的」，点歌单右侧的「+」，选「导入外部歌单」。</li>
+        <li>选文字导入，粘贴，确认匹配结果。</li>
+        <li>没匹配上的歌，在本页逐首复制搜索词，回 App 搜索添加。</li>
+      </ol>
+      <p class="hint" style="margin-top:12px">不同版本的 App，入口名称可能略有不同。</p>
+    </div>
+  </section>
+  <section>
+    <div class="top"><h2>核对歌曲</h2><button id="filter" aria-pressed="false">只看未勾选</button></div>
+    <p class="hint" id="note"></p>
+    <ul id="list"></ul>
+  </section>
+</main>
+<div id="toast" role="status" hidden></div>
+<script>
+{
+const SAMPLE = `people pleaser - Cat Burns
+Die For You - The Weeknd
+Save Your Tears (Remix) - The Weeknd
+exile - Taylor Swift
+Head In The Clouds - Hayd
+Someone You Loved - Conor Maynard
+Love Tonight (Robin Schulz Remix) - Shouse
+BABYDOLL (Speed) - Ari Abdul
+hate u love u - Olivia O'Brien
+If We Ever Broke Up - Mae Stephens
+IDK You Yet - Alexander 23
+J'ai attendu le printemps - Anne Sila
+Extremes - Alan Walker
+Ride - HYBS
+golden hour - JVKE
+Malibu Nights - LANY
+Beauty Queen of Only 18 - YCK
+Lowkey II - YCK
+Afterthought - Joji
+We Only Go North - HAARPER
+It's Justified - YCK
+Double Crossing - YCK
+DarkShadowBlunts - BONES
+Way down We Go - KALEO
+Forever - Lewis Capaldi
+As the World Caves In - Sarah Cothran
+edamame - bbno$
+Die With A Smile - Lady Gaga
+8 O 8 - J€AN-MARC
+Grenade - Bruno Mars
+INSOMNIAC - Eldritch
+Timberlake - BONES
+IDGAF - BoyWithUke
+Inner Circle - Kavo
+Queen St - twentythree
+Break Down - Vin Jay
+BATMAN (REMASTERED) - J€AN-MARC
+Revenant - YCK
+Loser - Tame Impala
+GGEZ - Kaien Nuen
+The Closest Thing I've Found - YCK
+Predetermined - YCK
+House of Glass - YCK
+In My Head - CNBLUE
+Rack - callmestevieray
+Wrong Number - Cole Mercer
+Pay 2 Play - Jimmy Teflon
+Rent Free - Jeckyll N Hyde
+FUZE - J€AN-MARC
+Yallah Eddy - Human Movement
+Until I Found You - Stephen Sanchez
+Complicated - Olivia O'Brien
+Let's Fall in Love for the Night - FINNEAS
+Yellow - Coldplay
+SH!T TALK! - CAIRO!
+Just Friends - Hayden James
+drunk - keshi
+Glimpse of Us - Joji
+Beauty And A Beat - FERDYN
+Deadman - KUN
+Drop - Vin Jay
+Starboy - The Weeknd
+One Kiss - Calvin Harris
+I WANNA BE YOUR SLAVE - Måneskin
+Lalala - Y2K
+like i need u - keshi
+Highway to Hell - AC/DC
+Gotta Run - Daniel Cloud
+YUKON (INTERLUDE) - Joji
+Fallin' All In You - Shawn Mendes
+Teeth - 5 Seconds of Summer
+Let You Down - NF
+Kill Bill - SZA
+Confetti - Charlotte Cardin
+Dusk Till Dawn - Benlon
+The Sound of Silence - Simon & Garfunkel
+Past Lives - Martin Arteta
+Those Eyes - New West
+Savage Love (Laxed - Siren Beat) - Jawsh 685
+I Ain't Worried - OneRepublic
+Can You Feel the Love Tonight - Anson Seabra
+Leave Before You Love Me - Marshmello
+double take - Dhruv
+Blinding Lights - The Weeknd
+The Hills - The Weeknd
+Dancing with my phone - HYBS`;
+const $ = id => document.getElementById(id);
+const KEY = 'playlist-mover';
+const FIELDS = ['order', 'fmt', 'size'];
+let state = {};
+try { state = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const done = new Set(state.done || []);
+let songs = [], onlyOpen = false, cleared = '', timer;
+
+$('src').value = state.src ?? SAMPLE;
+for (const f of FIELDS) if (state[f]) $(f).value = state[f];
+$('strip').checked = !!state.strip;
+
+function save() {
+  const s = { src: $('src').value, strip: $('strip').checked, done: [...done] };
+  for (const f of FIELDS) s[f] = $(f).value;
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {}
+}
+
+function parse(line) {
+  // 序号必须带标点（"1. "、"2、"），否则会误伤 "8 O 8" 这类歌名
+  const text = line.trim().replace(/^\d+\s*(?:[.)．）]\s+|、\s*)/, '');
+  if (!text) return null;
+  const parts = text.split(/\s+[-–—]\s+|\t+/);
+  let title = text, artist = '';
+  if (parts.length > 1) {
+    // 歌名里可能含 " - "，所以歌手取离歌名最远的一段
+    if ($('order').value === 'ta') { artist = parts.pop(); title = parts.join(' - '); }
+    else { artist = parts.shift(); title = parts.join(' - '); }
+  }
+  if ($('strip').checked) title = title.replace(/\s*[(（\[【][^)）\]】]*[)）\]】]/g, '').trim() || title;
+  return { title, artist, key: (title + '|' + artist).toLowerCase() };
+}
+
+const format = s => s.artist ? s.title + ($('fmt').value === 'dash' ? ' - ' : ' ') + s.artist : s.title;
+
+function el(tag, text) { const e = document.createElement(tag); if (text) e.textContent = text; return e; }
+
+function toast(msg) {
+  $('toast').textContent = msg; $('toast').hidden = false;
+  clearTimeout(timer); timer = setTimeout(() => $('toast').hidden = true, 2200);
+}
+
+async function copy(text, msg) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; }
+  catch {
+    const t = el('textarea'); t.value = text; t.style.cssText = 'position:fixed;top:0;opacity:0';
+    document.body.append(t); t.select();
+    try { ok = document.execCommand('copy'); } catch {}
+    t.remove();
+  }
+  toast(ok ? msg : '复制失败，请在文本框里长按全选复制');
+}
+
+function render() {
+  const seen = new Set(); let dup = 0, bare = 0;
+  songs = [];
+  for (const line of $('src').value.split(/\r?\n/)) {
+    const s = parse(line);
+    if (!s) continue;
+    if (seen.has(s.key)) { dup++; continue; }
+    seen.add(s.key); songs.push(s);
+    if (!s.artist) bare++;
+  }
+  $('count').textContent = `${songs.length} 首歌` + (dup ? `，已去掉 ${dup} 首重复` : '');
+
+  const size = +$('size').value || songs.length || 1, buttons = [];
+  for (let i = 0; i < Math.max(songs.length, 1); i += size) {
+    const part = songs.slice(i, i + size), one = songs.length <= size;
+    const b = el('button', one ? '复制全部' : `复制 ${i + 1}–${i + part.length}`);
+    b.disabled = !part.length;
+    b.onclick = () => copy(part.map(format).join('\n'), `已复制 ${part.length} 首，去网易云粘贴吧`);
+    buttons.push(b);
+  }
+  $('batches').replaceChildren(...buttons);
+  drawList(bare);
+}
+
+function drawList(bare = songs.filter(s => !s.artist).length) {
+  const left = songs.filter(s => !done.has(s.key)).length;
+  $('note').textContent = songs.length
+    ? `导入后把已有的歌勾上，还剩 ${left} 首。` + (bare ? `有 ${bare} 首没识别出歌手，可能匹配不准。` : '')
+    : '左侧粘贴歌单后，歌曲会列在这里。';
+  $('list').replaceChildren(...songs.filter(s => !onlyOpen || !done.has(s.key)).map(s => {
+    const li = el('li'), label = el('label'), box = el('input'), text = el('span');
+    box.type = 'checkbox'; box.checked = done.has(s.key); li.className = box.checked ? 'done' : '';
+    box.onchange = () => { box.checked ? done.add(s.key) : done.delete(s.key); save(); drawList(); };
+    text.append(el('b', s.title), el('small', s.artist || '未识别歌手'));
+    label.append(box, text);
+    const b = el('button', '复制'); b.setAttribute('aria-label', '复制搜索词：' + s.title);
+    b.onclick = () => copy(`${s.title} ${s.artist}`.trim(), '已复制，去网易云搜索');
+    li.append(label, b); return li;
+  }));
+}
+
+const update = () => { save(); render(); };
+$('src').addEventListener('input', () => { $('undo').hidden = true; update(); });
+for (const f of [...FIELDS, 'strip']) $(f).addEventListener('change', update);
+$('clear').onclick = () => { if (!$('src').value) return; cleared = $('src').value; $('src').value = ''; $('undo').hidden = false; update(); $('src').focus(); };
+$('undo').onclick = () => { $('src').value = cleared; $('undo').hidden = true; update(); };
+$('filter').onclick = () => { onlyOpen = !onlyOpen; $('filter').setAttribute('aria-pressed', onlyOpen); $('filter').textContent = onlyOpen ? '显示全部' : '只看未勾选'; drawList(); };
+render();
+}
+</script>
+</body>
+</html>
