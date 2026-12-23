@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>歌单搬运台</title>
-<meta name="claude:search" content="把任意歌单文本整理成可以粘贴到网易云音乐「导入外部歌单」的格式。粘贴歌单后自动去序号、去重复、分批，一键复制，并可逐首复制搜索词、勾选核对漏掉的歌。红白配色的手机网页小工具，类似歌单转换器。">
+<meta name="claude:search" content="把任意歌单文本整理成可以粘贴到网易云音乐「导入外部歌单」的格式。粘贴歌单后自动去序号、去重复、分批，一键复制，并点一下歌名就复制那一首并自动打勾。红白配色的手机网页小工具，类似歌单转换器。">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#161213);--ink:light-dark(#1b1516,#f6efef);--soft:light-dark(#6d5f61,#b5a5a7);--line:light-dark(#e6dcdd,#3a2f31);--panel:light-dark(#f8f3f3,#211a1c);--red:#d3222a;--link:light-dark(#c01820,#ff7b80)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -36,12 +36,13 @@ ol{margin:0;padding-left:22px}ol li{margin-bottom:6px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px}.top h2{margin:0}
 .hint{color:var(--soft);font-size:14px;margin:0 0 8px}
 #list{list-style:none;padding:0}
-#list li{display:flex;align-items:center;gap:12px;margin:0;border-bottom:1px solid var(--line);padding-block:6px}
-#list label{flex:1;display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}
+#list li{display:flex;align-items:center;gap:4px;margin:0;border-bottom:1px solid var(--line)}
+#list label{display:grid;place-items:center;width:44px;min-height:44px;margin-left:-11px;cursor:pointer}
 #list b,#list small{display:block;overflow-wrap:anywhere;line-height:1.35}
 #list small{font-size:14px;color:var(--soft)}
 #list .done b{text-decoration:line-through;color:var(--soft)}
-#list button{flex:none;font-size:14px;padding:6px 14px}
+#list button{flex:1;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:6px 0;border:0;border-radius:8px;background:none;text-align:left;touch-action:manipulation}
+#list button:active{background:var(--panel)}#list i{flex:none;font-style:normal;font-size:14px;font-weight:600;color:var(--link)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:22px;font-size:15px}
 @media(max-width:700px){main{grid-template-columns:minmax(0,1fr)}textarea{height:220px}}
 </style>
@@ -52,6 +53,11 @@ ol{margin:0;padding-left:22px}ol li{margin-bottom:6px}
   <div class="bar"><div id="count"></div><div id="batches"></div></div>
 </div></header>
 <main class="in">
+  <section>
+    <div class="top"><h2>点一下，复制一首</h2><button id="filter" aria-pressed="false">只看没复制的</button></div>
+    <p class="hint" id="note"></p>
+    <ul id="list"></ul>
+  </section>
   <section>
     <h2>粘贴歌单，每行一首</h2>
     <textarea id="src" aria-label="歌单文本" spellcheck="false" autocapitalize="off"></textarea>
@@ -65,18 +71,14 @@ ol{margin:0;padding-left:22px}ol li{margin-bottom:6px}
     <div class="steps">
       <h2>导入网易云</h2>
       <ol>
-        <li>点上方的「复制」按钮。</li>
+        <li>想一首首加：点歌名就复制好了，去网易云搜索框粘贴。</li>
+        <li>想一次导入：点最上方的「复制」按钮。</li>
         <li>打开网易云音乐 App，进入「我的」，点歌单右侧的「+」，选「导入外部歌单」。</li>
         <li>选文字导入，粘贴，确认匹配结果。</li>
-        <li>没匹配上的歌，在本页逐首复制搜索词，回 App 搜索添加。</li>
+        <li>没匹配上的歌，在列表里点歌名复制，回 App 搜索添加。</li>
       </ol>
       <p class="hint" style="margin-top:12px">不同版本的 App，入口名称可能略有不同。</p>
     </div>
-  </section>
-  <section>
-    <div class="top"><h2>核对歌曲</h2><button id="filter" aria-pressed="false">只看未勾选</button></div>
-    <p class="hint" id="note"></p>
-    <ul id="list"></ul>
   </section>
 </main>
 <div id="toast" role="status" hidden></div>
@@ -211,26 +213,27 @@ function toast(msg) {
 }
 
 async function copy(text, msg) {
+  // 先用同步方式：在 App 内置网页里，剪贴板接口常被禁用，等它失败后再复制就来不及了
+  const t = el('textarea'); t.value = text; t.readOnly = true;
+  t.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px';
+  const back = document.activeElement;
+  document.body.append(t); t.focus({ preventScroll: true }); t.setSelectionRange(0, text.length);
   let ok = false;
-  try { await navigator.clipboard.writeText(text); ok = true; }
-  catch {
-    const t = el('textarea'); t.value = text; t.style.cssText = 'position:fixed;top:0;opacity:0';
-    document.body.append(t); t.select();
-    try { ok = document.execCommand('copy'); } catch {}
-    t.remove();
-  }
-  toast(ok ? msg : '复制失败，请在文本框里长按全选复制');
+  try { ok = document.execCommand('copy'); } catch {}
+  t.remove(); back?.focus?.({ preventScroll: true });
+  if (!ok) try { await navigator.clipboard.writeText(text); ok = true; } catch {}
+  toast(ok ? msg : '复制失败，请换手机浏览器打开');
+  return ok;
 }
 
 function render() {
-  const seen = new Set(); let dup = 0, bare = 0;
+  const seen = new Set(); let dup = 0;
   songs = [];
   for (const line of $('src').value.split(/\r?\n/)) {
     const s = parse(line);
     if (!s) continue;
     if (seen.has(s.key)) { dup++; continue; }
     seen.add(s.key); songs.push(s);
-    if (!s.artist) bare++;
   }
   $('count').textContent = `${songs.length} 首歌` + (dup ? `，已去掉 ${dup} 首重复` : '');
 
@@ -243,23 +246,36 @@ function render() {
     buttons.push(b);
   }
   $('batches').replaceChildren(...buttons);
-  drawList(bare);
+  drawList();
 }
 
-function drawList(bare = songs.filter(s => !s.artist).length) {
+function note() {
+  const bare = songs.filter(s => !s.artist).length;
   const left = songs.filter(s => !done.has(s.key)).length;
   $('note').textContent = songs.length
-    ? `导入后把已有的歌勾上，还剩 ${left} 首。` + (bare ? `有 ${bare} 首没识别出歌手，可能匹配不准。` : '')
-    : '左侧粘贴歌单后，歌曲会列在这里。';
+    ? `点过的歌会自动打勾，还剩 ${left} 首。` + (bare ? `有 ${bare} 首没识别出歌手，可能匹配不准。` : '')
+    : '粘贴歌单后，歌曲会列在这里。';
+}
+
+function drawList() {
+  note();
   $('list').replaceChildren(...songs.filter(s => !onlyOpen || !done.has(s.key)).map(s => {
-    const li = el('li'), label = el('label'), box = el('input'), text = el('span');
-    box.type = 'checkbox'; box.checked = done.has(s.key); li.className = box.checked ? 'done' : '';
-    box.onchange = () => { box.checked ? done.add(s.key) : done.delete(s.key); save(); drawList(); };
+    const li = el('li'), label = el('label'), box = el('input');
+    const b = el('button'), text = el('span'), tag = el('i');
+    const mark = on => {
+      on ? done.add(s.key) : done.delete(s.key);
+      save(); onlyOpen ? drawList() : (show(), note());
+    };
+    const show = () => {
+      box.checked = done.has(s.key); li.className = box.checked ? 'done' : '';
+      tag.textContent = box.checked ? '已复制' : '复制';
+    };
+    box.type = 'checkbox'; box.setAttribute('aria-label', '已处理：' + s.title);
+    box.onchange = () => mark(box.checked);
     text.append(el('b', s.title), el('small', s.artist || '未识别歌手'));
-    label.append(box, text);
-    const b = el('button', '复制'); b.setAttribute('aria-label', '复制搜索词：' + s.title);
-    b.onclick = () => copy(`${s.title} ${s.artist}`.trim(), '已复制，去网易云搜索');
-    li.append(label, b); return li;
+    b.append(text, tag);
+    b.onclick = async () => { if (await copy(`${s.title} ${s.artist}`.trim(), '已复制：' + s.title)) mark(true); };
+    label.append(box); li.append(label, b); show(); return li;
   }));
 }
 
@@ -268,7 +284,7 @@ $('src').addEventListener('input', () => { $('undo').hidden = true; update(); })
 for (const f of [...FIELDS, 'strip']) $(f).addEventListener('change', update);
 $('clear').onclick = () => { if (!$('src').value) return; cleared = $('src').value; $('src').value = ''; $('undo').hidden = false; update(); $('src').focus(); };
 $('undo').onclick = () => { $('src').value = cleared; $('undo').hidden = true; update(); };
-$('filter').onclick = () => { onlyOpen = !onlyOpen; $('filter').setAttribute('aria-pressed', onlyOpen); $('filter').textContent = onlyOpen ? '显示全部' : '只看未勾选'; drawList(); };
+$('filter').onclick = () => { onlyOpen = !onlyOpen; $('filter').setAttribute('aria-pressed', onlyOpen); $('filter').textContent = onlyOpen ? '显示全部' : '只看没复制的'; drawList(); };
 render();
 }
 </script>
